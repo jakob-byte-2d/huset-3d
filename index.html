@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#1f4d3f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Huset">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Huset 3D</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="ikon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef2f0,#121816);--kort:light-dark(#fff,#1d2522);--ink:light-dark(#15181b,#eef1f3);--mut:light-dark(#5b646c,#9aa4ad);--line:light-dark(#d4d9de,#2d3436);--acc:#1f4d3f}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--ink);font:16px system-ui,-apple-system,sans-serif;padding:24px}
+.kort{width:100%;max-width:380px;background:var(--kort);border:1px solid var(--line);border-radius:18px;padding:26px 22px;box-shadow:0 8px 30px rgba(0,0,0,.12)}
+.topp{display:flex;align-items:center;gap:14px;margin-bottom:16px}.topp img{width:52px;height:52px;border-radius:12px}
+h1{font-size:22px;margin:0}p{margin:0 0 14px;color:var(--mut);line-height:1.4}
+label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}
+input[type=password],input[type=text]{width:100%;height:48px;border:1px solid var(--line);border-radius:12px;padding:0 14px;font:inherit;background:transparent;color:inherit}
+.rad{display:flex;align-items:center;gap:8px;margin:12px 0 16px;font-size:14px;color:var(--mut)}.rad input{width:20px;height:20px}
+button{width:100%;height:48px;border:0;border-radius:12px;background:var(--acc);color:#fff;font:600 16px system-ui,sans-serif;cursor:pointer}
+button:disabled{opacity:.5}#feil{color:#c62828;font-weight:600;min-height:20px;margin:10px 0 0}
+#status{margin:12px 0 0;font-size:14px;color:var(--mut);min-height:20px}.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px;display:none}.bar i{display:block;height:100%;width:0;background:var(--acc)}
+#hint{margin-top:16px;padding:12px;border-radius:12px;background:light-dark(#eef5f2,#17221e);font-size:14px;color:var(--mut);display:none}
+#installer{margin-top:12px;background:transparent;color:var(--acc);border:1px solid var(--acc);display:none}
+</style>
+</head>
+<body>
+<form class="kort" id="skjema" autocomplete="on">
+  <div class="topp"><img src="ikon-192.png" alt=""><div><h1>Huset 3D</h1></div></div>
+  <p>Privat modell. Skriv passordet for å åpne den.</p>
+  <input type="text" name="username" autocomplete="username" value="huset" hidden>
+  <label for="pw">Passord</label>
+  <input type="password" id="pw" name="password" autocomplete="current-password" required>
+  <label class="rad"><input type="checkbox" id="husk" checked> Husk på denne enheten</label>
+  <button id="aapne" type="submit">Åpne</button>
+  <div id="feil" role="alert"></div>
+  <div id="status" aria-live="polite"></div><div class="bar" id="bar"><i></i></div>
+  <button id="installer" type="button">Installer som app</button>
+  <div id="hint"></div>
+</form>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LAGER_N = "huset-nokkel", LAGER_V = "huset-versjon", CACHE = "huset-data";
+const status = (t, p) => { $("status").textContent = t || ""; $("bar").style.display = p == null ? "none" : "block"; if (p != null) $("bar").firstElementChild.style.width = Math.round(p * 100) + "%"; };
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// installasjon: Android/Chrome får en knapp, iPhone får en forklaring (bare når appen ikke allerede er installert)
+const installert = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+let ventende = null;
+addEventListener("beforeinstallprompt", ev => { ev.preventDefault(); ventende = ev; $("installer").style.display = "block"; });
+$("installer").onclick = async () => { if (!ventende) return; ventende.prompt(); await ventende.userChoice; ventende = null; $("installer").style.display = "none"; };
+if (!installert && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+  $("hint").style.display = "block";
+  $("hint").textContent = "Legg appen på Hjem-skjermen: trykk på Del-knappen i Safari (firkanten med pil opp) og velg «Legg til på Hjem-skjerm». Åpne den derfra og skriv passordet der.";
+}
+const b64 = { til: u => btoa(String.fromCharCode(...u)), fra: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
+async function hentModell() {        // fra lageret i telefonen; ny versjon hentes når den finnes (og man er på nett)
+  let ver = null;
+  try { ver = (await (await fetch("versjon.json", { cache: "no-store" })).json()).versjon; } catch (e) {}
+  const c = await caches.open(CACHE);
+  const lagret = await c.match("huset.enc");
+  if (lagret && (!ver || ver === localStorage.getItem(LAGER_V))) return new Uint8Array(await lagret.arrayBuffer());
+  status("Henter modellen …", 0);
+  const svar = await fetch("huset.enc?v=" + encodeURIComponent(ver || Date.now()), { cache: "no-store" });
+  if (!svar.ok) { if (lagret) return new Uint8Array(await lagret.arrayBuffer()); throw new Error("Fant ikke modellen (" + svar.status + ")"); }
+  const tot = +svar.headers.get("Content-Length") || 0, leser = svar.body.getReader(), deler = []; let n = 0;
+  for (;;) { const { done, value } = await leser.read(); if (done) break; deler.push(value); n += value.length; if (tot) status("Henter modellen … " + (n / 1e6).toFixed(1).replace(".", ",") + " MB", n / tot); }
+  const alt = new Uint8Array(n); let o = 0; for (const d of deler) { alt.set(d, o); o += d.length; }
+  await c.put("huset.enc", new Response(alt, { headers: { "Content-Type": "application/octet-stream" } }));
+  if (ver) localStorage.setItem(LAGER_V, ver);
+  return alt;
+}
+function deler(data) {                // HUS1 | salt (16) | iv (12) | kryptert (med 16 byte kontrollsum)
+  if (String.fromCharCode(...data.subarray(0, 4)) !== "HUS1") throw new Error("Ukjent filformat");
+  return { salt: data.subarray(4, 20), iv: data.subarray(20, 32), kryptert: data.subarray(32) };
+}
+async function nokkelFraPassord(pw, salt) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 600000 }, k, 256));
+}
+async function pakkUt(data, raa) {
+  const { iv, kryptert } = deler(data);
+  const k = await crypto.subtle.importKey("raw", raa, "AES-GCM", false, ["decrypt"]);
+  const gz = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, k, kryptert);          // feil passord → unntak her
+  status("Pakker ut …");
+  return await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+}
+async function start(pw) {
+  $("feil").textContent = ""; $("aapne").disabled = true;
+  try {
+    const data = await hentModell(), { salt } = deler(data);
+    let raa;
+    if (pw == null) raa = b64.fra(localStorage.getItem(LAGER_N));
+    else { status("Sjekker passordet …"); raa = await nokkelFraPassord(pw, salt); }
+    let html;
+    try { html = await pakkUt(data, raa); }
+    catch (e) {
+      if (e && e.name === "OperationError") {        // feil nøkkel
+        localStorage.removeItem(LAGER_N); status("");
+        $("feil").textContent = pw == null ? "" : "Feil passord – prøv igjen."; $("aapne").disabled = false; $("pw").focus(); return;
+      }
+      throw e;
+    }
+    if (pw != null && $("husk").checked) localStorage.setItem(LAGER_N, b64.til(raa));
+    document.open(); document.write(html); document.close();          // siden med modellen erstatter skallet
+  } catch (e) {
+    status(""); $("feil").textContent = navigator.onLine ? "Klarte ikke å åpne modellen: " + (e.message || e) : "Første gang trengs nett for å hente modellen.";
+    $("aapne").disabled = false;
+  }
+}
+$("skjema").addEventListener("submit", ev => { ev.preventDefault(); const pw = $("pw").value; if (pw) start(pw); });
+if (localStorage.getItem(LAGER_N)) { status("Åpner …"); start(null); }
+</script>
+</body>
+</html>
