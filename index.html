@@ -108,7 +108,10 @@ async function start(pw) {
       throw e;
     }
     if (pw != null && $("husk").checked) localStorage.setItem(LAGER_N, b64.til(raa));
-    document.open(); document.write(html); document.close();          // siden med modellen erstatter skallet
+    // siden med modellen erstatter skallet. Taggene som gjør siden til en app (manifest, farge, ikoner) tas med over, ellers mister
+    // telefonen dem: installeres appen mens modellen vises, får den en rekke øverst med navn og adresse (26.12.2026)
+    const hode = [...document.head.querySelectorAll('link[rel="manifest"],link[rel="icon"],link[rel="apple-touch-icon"],meta[name="theme-color"],meta[name*="mobile-web-app"],meta[name="robots"]')].map(e => e.outerHTML).join("\n");
+    document.open(); document.write(html.replace("</title>", () => "</title>\n" + hode)); document.close();
   } catch (e) {
     status(""); $("feil").textContent = navigator.onLine ? "Klarte ikke å åpne modellen: " + (e.message || e) : "Første gang trengs nett for å hente modellen.";
     $("aapne").disabled = false;

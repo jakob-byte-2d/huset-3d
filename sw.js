@@ -1,5 +1,5 @@
 // service worker: appen (skallet og ikonene) virker uten nett. Modellen (huset.enc) lagres av siden selv i «huset-data».
-const SKALL = "huset-skall-5432e8a3";
+const SKALL = "huset-skall-405231a7";
 const FILER = ["./", "index.html", "manifest.webmanifest", "ikon-192.png", "ikon-512.png", "ikon-maskable-512.png", "apple-touch-icon.png"];
 self.addEventListener("install", ev => { ev.waitUntil(caches.open(SKALL).then(c => c.addAll(FILER)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", ev => { ev.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith("huset-skall-") && n !== SKALL).map(n => caches.delete(n)))).then(() => self.clients.claim())); });
